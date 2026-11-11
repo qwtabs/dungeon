@@ -1,134 +1,248 @@
 use std::io;
 
-struct Player {
-    x: usize,
-    y: usize,
-    d: i32,
+mod render;
+mod walls;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tile {
+    Floor,
+    Wall,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Direction {
+    South,
+    East,
+    North,
+    West,
+}
+
+impl Direction {
+    fn rotate(self, side: &str) -> Self {
+        let current_val = self as usize;
+        let next_val = if side == "q" {
+            (current_val + 3) % 4
+        } else if side == "e" {
+            (current_val + 1) % 4
+        } else {
+            current_val
+        };
+        
+        match next_val {
+            0 => Direction::South,
+            1 => Direction::East,
+            2 => Direction::North,
+            _ => Direction::West,
+        }
+    }
+}
+
+const MAP: [&str; 50] = [
+    "##################################################",
+    "#.#.........#.............#...#.....#.....#.....##",
+    "#.###.#.#####.#########.#.#.#.#.#.#.###.#.###.#.##",
+    "#...#.#.............#...#.#.#.....#...#.#...#.#.##",
+    "###.#.#############.#.###.#.#########.#.###.###.##",
+    "#.#.#.#...#.......#.#.#...#...#.........#.#.....##",
+    "#.#.###.#.#.#####.#...#.#####.#.#######.#.#####.##",
+    "#.#.....#...#.......#.#.......#.#.......#.....#.##",
+    "#.###########.#######.#########.#.#######.#####.##",
+    "#...........#...#.....#...#...#.#...#.....#.....##",
+    "#.#########.###.#.#####.###.#.#.#.#.#.###.#.###.##",
+    "#.....#.....#.#...#...#.....#...#.#.#.#...#...#.##",
+    "#.###.#.#####.#####.#.#.###########.#.#.#.###.#.##",
+    "#.#...#.........#.#.#...#.............#.#...#...##",
+    "#.#.###.#.#####.#.#.#####.###########.#.#######.##",
+    "#.#.#...#...#.#...#.#...#.....#.......#.#.....#.##",
+    "###.#.#####.#.###.#.#.#.#.###.#.#######.#.###.#.##",
+    "#...#.....#.#...#.#.#.#.#...#.#.......#...#...#.##",
+    "#.#.#####.#.#.#.#.#.#.#####.#.#######.#####.###.##",
+    "#.#.#...#.#.#.#...#.#.#.....#.....#.#.#.....#...##",
+    "#.###.#.#.#.#######.#.#.#########.#.#.#.#####.####",
+    "#.....#.#...#...#...#.#...#.....#.#...#.........##",
+    "#######.#####.#.#.###.###.#.###.#.#.###########.##",
+    "#.......#...#.#.#.#.......#...#...#.....#...#...##",
+    "#.#.#####.#.#.#.#.#.#########.###########.#.#.####",
+    "#.#.#.....#...#...#.#...#...#.........#...#.#...##",
+    "#.#.#.#############.###.#.#.###.#####.#.###.######",
+    "#.#.#.....#.........#...#.#...#.....#...#...#...##",
+    "#.#######.#.######.##.###.###.#####.#####.###.#.##",
+    "#.....#...#...#.......#...#.#...#...#...#.....#.##",
+    "###.#.#.#####.#####.#.#.###.###.#.###.#.#######.##",
+    "#...#.#.....#.......#.#...#.#...#.#...#...#...#.##",
+    "#.#########.###.###.#.###.#.#.#####.#####.#.#.#.##",
+    "#.#.....#...#.#...#.#...#.#.#.....#...#.#...#.#.##",
+    "#.#.#.#.#.###.#.#.#.###.#.#.#####.###.#.#####.#.##",
+    "#...#.#.#...#.#.#...#...#.#...........#.........##",
+    "#####.#####.#.#.#####.#.#.#############.#######.##",
+    "#.....#...#.#.#.#.....#.#.#.......#.....#...#...##",
+    "#.###.#.#.#.#.#.#.#######.#.#####.#.#####.#.######",
+    "#.#...#.#...#.....#.....#...#.....#.#...#.#.....##",
+    "#.#####.###########.###.#.###.#####.###.#.#####.##",
+    "#.....#.............#.#.#.#...#.........#.#...#.##",
+    "#.###.###############.#.###.#############.###.#.##",
+    "#...........#.........#...#...#...............#.##",
+    "#####.###.###.#.#########.#.#.#.###############.##",
+    "#.....#...#...#...#.......#.#.......#.......#...##",
+    "#.#########.#####.#.#################.#####.#.#.##",
+    "#...............#.....................#.......#.##",
+    "##################################################",
+    "##################################################",
+];
+
+const fn parse_map() -> [[Tile; 50]; 50] {
+    let mut grid = [[Tile::Floor; 50]; 50];
+    let mut y = 0;
+    while y < 50 {
+        let bytes = MAP[y].as_bytes();
+        let mut x = 0;
+        while x < 50 {
+            if bytes[x] == b'#' {
+                grid[y][x] = Tile::Wall;
+            } else {
+                grid[y][x] = Tile::Floor;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    grid
+}
+
+const PRECOMPILED_GRID: [[Tile; 50]; 50] = parse_map();
+
+pub struct Player {
+    pub x: usize,
+    pub y: usize,
+    pub direction: Direction,
 }
 
 impl Player {
-    fn handle_input(&mut self, command: &str, map: &[usize]) {
-        let old_x = self.x;
-        let old_y = self.y;
-
-        match command {
-            "w" => {
-                match self.d {
-                    0 => self.y += 1,
-                    1 => self.x += 1,
-                    2 => if self.y > 0 { self.y -= 1; },
-                    3 => if self.x > 0 { self.x -= 1; },
-                    _ => {}
-                }
-                println!("вы прошли вперед");
-            }
-            "s" => {
-                match self.d {
-                    0 => if self.y > 0 { self.y -= 1; },
-                    1 => if self.x > 0 { self.x -= 1; },
-                    2 => self.y += 1,
-                    3 => self.x += 1,
-                    _ => {}
-                }
-                println!("вы прошли назад");
-            }
-            "a" => {
-                match self.d {
-                    0 => if self.x > 0 { self.x -= 1; },
-                    1 => self.y += 1,
-                    2 => self.x += 1,
-                    3 => if self.y > 0 { self.y -= 1; },
-                    _ => {}
-                }
-                println!("вы прошли налево");
-            }
-            "d" => {
-                match self.d {
-                    0 => self.x += 1,
-                    1 => if self.y > 0 { self.y -= 1; },
-                    2 => if self.x > 0 { self.x -= 1; },
-                    3 => self.y += 1,
-                    _ => {}
-                }
-                println!("вы прошли направо");
-            }
-            "q" => {
-                self.d -= 1;
-                if self.d < 0 {
-                    self.d = 3;
-                }
-                println!("вы повернулись налево d = {}", self.d);
-                return;
-            }
-            "e" => {
-                self.d += 1;
-                if self.d > 3 {
-                    self.d = 0;
-                }
-                println!("вы повернулись направо d = {}", self.d);
-                return;
-            }
-            _ => {
-                println!("{}", command);
-                return;
-            }
+    fn new(x: usize, y: usize) -> Self {
+        Self {
+            x,
+            y,
+            direction: Direction::South,
         }
+    }
 
-        if self.x > 5 || self.y > 5 {
-            println!("Там край карты! Шаг отменен.");
-            self.x = old_x;
-            self.y = old_y;
-        } else {
-            let index = self.y * 6 + self.x;
-            if map[index] == 1 {
-                println!("Там стена! Шаг отменен.");
-                self.x = old_x;
-                self.y = old_y;
+    fn print_status(&self) {
+        println!("Ваша позиция = {} {}", self.x, self.y);
+    }
+
+    fn rotate(&mut self, side: &str) {
+        let old_direction = self.direction;
+        self.direction = self.direction.rotate(side);
+
+        if self.direction != old_direction {
+            if side == "q" {
+                println!("Вы повернули голову налево d = {:?}", self.direction);
+            } else if side == "e" {
+                println!("Вы повернули голову направо d = {:?}", self.direction);
             }
         }
     }
 }
 
-fn print_map(player: &Player, map: &[usize]) {
-    println!("\n--- КАРТА ---");
-    for y in (0..6).rev() {
-        for x in 0..6 {
-            if x == player.x && y == player.y {
-                print!("P ");
-            } else {
-                let index = y * 6 + x;
-                if map[index] == 1 {
-                    print!("# ");
-                } else {
-                    print!(". ");
-                }
-            }
+pub struct World {
+    pub grid: [[Tile; 50]; 50],
+    pub width: usize,
+    pub height: usize,
+    pub player: Player,
+}
+
+impl World {
+    fn new() -> Self {
+        let height = 50;
+        let width = 50;
+        let player = Player::new(1, 1);
+        Self { 
+            grid: PRECOMPILED_GRID, 
+            width, 
+            height, 
+            player 
         }
-        println!();
     }
-    println!("-------------\n");
+
+    fn is_walkable(&self, x: usize, y: usize) -> bool {
+        if x >= self.width || y >= self.height {
+            return false;
+        }
+        self.grid[y][x] == Tile::Floor
+    }
+
+    fn move_player(&mut self, command: &str) {
+        let p = &self.player;
+        let mut next_x = p.x;
+        let mut next_y = p.y;
+
+        match command {
+            "w" => match p.direction {
+                Direction::South  => next_y += 1,
+                Direction::East    => next_x += 1,
+                Direction::North => if p.y > 0 { next_y -= 1; },
+                Direction::West     => if p.x > 0 { next_x -= 1; },
+            },
+            "s" => match p.direction {
+                Direction::South  => if p.y > 0 { next_y -= 1; },
+                Direction::East    => if p.x > 0 { next_x -= 1; },
+                Direction::North => next_y += 1,
+                Direction::West     => next_x += 1,
+            },
+            "a" => match p.direction {
+                Direction::South  => if p.x > 0 { next_x -= 1; },
+                Direction::East    => next_y += 1,
+                Direction::North => next_x += 1,
+                Direction::West     => if p.y > 0 { next_y -= 1; },
+            },
+            "d" => match p.direction {
+                Direction::South  => next_x += 1,
+                Direction::East    => if p.y > 0 { next_y -= 1; },
+                Direction::North => if p.x > 0 { next_x -= 1; },
+                Direction::West     => next_y += 1,
+            },
+            _ => return,
+        }
+
+        if self.is_walkable(next_x, next_y) {
+            self.player.x = next_x;
+            self.player.y = next_y;
+            println!("Вы продвинулись.");
+        } else {
+            println!("Стена лабиринта. Путь заблокирован.");
+        }
+    }
 }
 
 fn main() {
-    let mut player = Player { x: 0, y: 0, d: 0 };
+    let mut world = World::new();
+    let mut input = String::new();
 
-    let map = [
-        0, 0, 0, 0, 0, 0,
-        1, 1, 0, 1, 1, 1,
-        0, 0, 0, 0, 1, 0,
-        0, 1, 1, 0, 1, 0,
-        0, 1, 0, 0, 0, 0,
-        1, 1, 1, 1, 1, 1,
-    ];
+    println!("Лабиринт 50х50 готов.");
 
     loop {
-        print_map(&player, &map);
-        
-        println!("текущие координаты: {} {}", player.x, player.y);
+        render::draw(&world);
+        world.player.print_status();
+        println!("Введи ход w,a,s,d или поворот q,e или stop: ");
 
-        let mut input = String::new();
-        io::stdin().read_line(&mut input).expect("ошибка");
+        input.clear();
+        io::stdin().read_line(&mut input).expect("fail");
+        let command = input.trim();
 
-        player.handle_input(input.trim(), &map);
+        match command {
+            "stop" => {
+                println!("Останавливаемся. Игра завершена.");
+                break;
+            }
+            "w" | "s" | "a" | "d" => {
+                world.move_player(command);
+            }
+            "q" | "e" => {
+                world.player.rotate(command);
+            }
+            _ => {
+                println!("Некорректный ввод {}", command);
+            }
+        }
     }
 }
