@@ -1,0 +1,52 @@
+use crate::{Tile, World, Direction};
+use crate::walls::{SPRITES, W, H};
+
+fn is_wall(world: &World, dx: i32, dy: i32) -> bool {
+    let (rx, ry) = match world.player.direction {
+        Direction::East    => (dy, -dx),
+        Direction::North => (-dx, -dy),
+        Direction::West     => (-dy, dx),
+        Direction::South  => (dx, dy),
+    };
+
+    let x_res = world.player.x as i32 + rx;
+    let y_res = world.player.y as i32 + ry;
+
+    if x_res < 0 || y_res < 0 {
+        return true;
+    }
+
+    let x = x_res as usize;
+    let y = y_res as usize;
+
+    if x >= world.width || y >= world.height {
+        return true;
+    }
+
+    world.grid[y][x] == Tile::Wall
+}
+
+pub fn draw(world: &World) {
+    let mut screen = [[' '; W]; H];
+
+    for s in SPRITES.iter() {
+        if !is_wall(world, s.dx, s.dy) {
+            continue;
+        }
+        for (y, row) in s.rows.iter().enumerate() {
+            for (x, ch) in row.chars().enumerate() {
+                if ch != '`' {
+                    screen[y][x] = ch;
+                }
+            }
+        }
+    }
+
+    println!("╔{}╗", "═".repeat(W));
+    for row in screen.iter() {
+        let line: String = row.iter().collect();
+        println!("║{}║", line);
+    }
+    println!("╚{}╝", "═".repeat(W));
+}
+
